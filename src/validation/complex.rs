@@ -113,7 +113,6 @@ impl GeoValidation for MultiPolygon<f64> {
                 errors.extend(r.errors);
             }
         }
-
         let shells: Vec<&[Coord<f64>]> = self.0.iter().map(|p| &p.exterior().0[..]).collect();
 
         if shells.len() > 1 {
@@ -163,34 +162,34 @@ impl GeoValidation for MultiPolygon<f64> {
                 comp_holes.push(holes);
             }
             let rb: Vec<[f64; 4]> = all_rings.iter().map(|(_, _, r)| ring_bbox(r)).collect();
-            for (a, b) in overlap_pairs(&rb, 0) {
-                if all_rings[a].0 == all_rings[b].0 {
-                    continue;
-                }
-                let ra = all_rings[a].2;
-                let rb2 = all_rings[b].2;
-                if check_rings_intersect(ra, rb2, eps) {
-                    errors.push(GeometryValidationError::SelfIntersection);
-                    return ValidationResult::invalid(errors);
-                }
-                // shell's hole is a valid island (Test 616/641 in
-                // general_TestValid2.xml) whose own hole may also sit
-                if all_rings[a].1 != all_rings[b].1 {
-                    if all_rings[a].1
-                        && ring_has_vertex_inside(ra, rb2, rb[b], &comp_holes[all_rings[b].0])
-                    {
-                        errors.push(GeometryValidationError::SelfIntersection);
-                        return ValidationResult::invalid(errors);
-                    }
-                    if all_rings[b].1
-                        && ring_has_vertex_inside(rb2, ra, rb[a], &comp_holes[all_rings[a].0])
-                    {
-                        errors.push(GeometryValidationError::SelfIntersection);
-                        return ValidationResult::invalid(errors);
-                    }
-                }
+            let pairs = overlap_pairs(&rb, 0);
+            #[cfg(feature = "parallel")]
+            let pair_error = {
+                use rayon::prelude::*;
+                pairs
+                    .par_iter()
+                    .enumerate()
+                    .filter_map(|(k, pair)| {
+                        let (a, b) = *pair;
+                        ring_pair_error(a, b, &all_rings, &comp_holes, &rb, eps).map(|e| (k, e))
+                    })
+                    .min_by_key(|(k, _)| *k)
+                    .map(|(_, e)| e)
+            };
+            #[cfg(not(feature = "parallel"))]
+            let pair_error = pairs
+                .iter()
+                .enumerate()
+                .filter_map(|(k, pair)| {
+                    let (a, b) = *pair;
+                    ring_pair_error(a, b, &all_rings, &comp_holes, &rb, eps).map(|e| (k, e))
+                })
+                .next()
+                .map(|(_, e)| e);
+            if let Some(e) = pair_error {
+                errors.push(e);
+                return ValidationResult::invalid(errors);
             }
-
             #[cfg(feature = "rstar")]
             {
                 struct ShellEnv {
@@ -220,9 +219,9 @@ impl GeoValidation for MultiPolygon<f64> {
                     });
                 }
                 let tree = rstar::RTree::bulk_load(envs);
-                for (i, s2) in shells.iter().enumerate() {
+                let nested = |i: usize, s2: &[Coord<f64>]| -> bool {
                     let Some(pt) = s2.first().copied() else {
-                        continue;
+                        return false;
                     };
                     // A component nested inside another may have every vertex on the
                     // parent's boundary (JTS "shell inside shell, all vertices touch").
@@ -245,10 +244,18 @@ impl GeoValidation for MultiPolygon<f64> {
                         }
                         core::ops::ControlFlow::<(), ()>::Continue(())
                     });
-                    if overlaps {
-                        errors.push(GeometryValidationError::NestedHoles);
-                        return ValidationResult::invalid(errors);
-                    }
+                    overlaps
+                };
+                #[cfg(feature = "parallel")]
+                let hit = {
+                    use rayon::prelude::*;
+                    shells.par_iter().enumerate().any(|(i, s2)| nested(i, s2))
+                };
+                #[cfg(not(feature = "parallel"))]
+                let hit = shells.iter().enumerate().any(|(i, s2)| nested(i, s2));
+                if hit {
+                    errors.push(GeometryValidationError::NestedHoles);
+                    return ValidationResult::invalid(errors);
                 }
             }
             #[cfg(not(feature = "rstar"))]
@@ -284,6 +291,34 @@ impl GeoValidation for MultiPolygon<f64> {
             ValidationResult::invalid(errors)
         }
     }
+}
+
+/// One ring-pair verdict for the component sweep, shared by the serial and parallel paths.
+fn ring_pair_error(
+    a: usize,
+    b: usize,
+    all_rings: &[(usize, bool, &[Coord<f64>])],
+    comp_holes: &[Vec<&[Coord<f64>]>],
+    rb: &[[f64; 4]],
+    eps: f64,
+) -> Option<GeometryValidationError> {
+    if all_rings[a].0 == all_rings[b].0 {
+        return None;
+    }
+    let ra = all_rings[a].2;
+    let rb2 = all_rings[b].2;
+    if check_rings_intersect(ra, rb2, eps) {
+        return Some(GeometryValidationError::SelfIntersection);
+    }
+    if all_rings[a].1 != all_rings[b].1 {
+        if all_rings[a].1 && ring_has_vertex_inside(ra, rb2, rb[b], &comp_holes[all_rings[b].0]) {
+            return Some(GeometryValidationError::SelfIntersection);
+        }
+        if all_rings[b].1 && ring_has_vertex_inside(rb2, ra, rb[a], &comp_holes[all_rings[a].0]) {
+            return Some(GeometryValidationError::SelfIntersection);
+        }
+    }
+    None
 }
 
 trait ValidateDepth {
