@@ -722,8 +722,25 @@ fn make_sliver_polygon(segments: usize, gap: f64) -> Polygon<f64> {
     Polygon::new(LineString::new(coords), Vec::new())
 }
 
+/// Writes the case to `BENCH_WKT_DIR`; `BENCH_DUMP_ONLY` skips the timing pass.
+fn dump_wkt(label: &str, g: &Geometry<f64>) -> bool {
+    let Ok(dir) = std::env::var("BENCH_WKT_DIR") else {
+        return false;
+    };
+    let slug: String = label.split_whitespace().collect::<Vec<_>>().join("_");
+    let slug = slug.replace(['/', '=', ':'], "_");
+    let _ = std::fs::write(
+        std::path::Path::new(&dir).join(format!("{slug}.wkt")),
+        geo_repair::io::wkt::write_wkt(g),
+    );
+    std::env::var_os("BENCH_DUMP_ONLY").is_some()
+}
+
 fn bench_line(label: &str, g: &Geometry<f64>, batch: usize, cfg: &MakeValidConfig) {
     if !gate_filtered(label) {
+        return;
+    }
+    if dump_wkt(label, g) {
         return;
     }
     let items: Vec<Geometry<f64>> = (0..batch).map(|_| g.clone()).collect();
@@ -811,6 +828,11 @@ fn gate_emit(label: &str, ser_us: Option<f64>, par_us: f64, geos_us: Option<f64>
 
 fn bench_polygons(label: &str, polys: &[Polygon<f64>], batch: usize, cfg: &MakeValidConfig) {
     if !gate_filtered(label) {
+        return;
+    }
+    if let Some(p) = polys.first()
+        && dump_wkt(label, &Geometry::Polygon(p.clone()))
+    {
         return;
     }
     let par = run_par(polys, cfg);
