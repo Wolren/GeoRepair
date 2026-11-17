@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Changed
+- A valid `MultiPolygon` now returns unchanged, minus empty components. The old path repaired
+  every part and re-noded all components; an 80,000-part valid checkerboard drops from 298 ms
+  to 119 ms. `geos_multipolygon_with_empty` still returns one `Polygon`.
+
+### Performance
+- Line repair splits repeated vertices before the greedy walk, so every spike survives and each
+  piece is vertex-simple. `spaghetti 500v` drops from 1589 us to 76.5 us and `spaghetti 2000v`
+  from 11391 us to 468 us.
+- The line fallback consumes the noded runs instead of cloning them and skips the segment-dedup
+  copy when a run has no retraced segment. Star and spoke rows stay under the CI baseline.
+- The `MultiPolygon` validator runs the ring-pair sweep and the nesting probe on Rayon when the
+  `parallel` feature is on. On a 78,091-part feature `validate` drops from 85.1 s to 14.6 s
+  (ring pairs 46.4 to 8.4 s, nesting 36.1 to 5.7 s). This is per-feature latency: six concurrent
+  workers oversubscribe the pool and the 813-feature wall rises from 1688 s to 1983 s. The
+  serial build is unchanged.
+
+### Benchmarks
+- The README synthetic table was re-measured on 2026-11-17: 135 rows, now including `mls
+  1000x3v` and `mls 10000x3v`. The real set is 2.18 s validation and 2.59 s full pass on
+  1,579,028 parts.
+- The CI bench baseline was re-recorded from ubuntu-24.04 on the current code, so the gate no
+  longer compares against the pre-early-return numbers.
+
 ## [0.16.0] - 2026-11-15
 
 ### Added
