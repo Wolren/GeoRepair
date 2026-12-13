@@ -127,9 +127,14 @@ fn owned_and_batch_entries_preserve_the_even_odd_area() {
     ];
     for (name, text, want) in cases {
         let g = read_wkt(text).expect("case parses");
-        let Geometry::Polygon(poly) = &g else { panic!("{name}: not a polygon") };
+        let Geometry::Polygon(poly) = &g else {
+            panic!("{name}: not a polygon")
+        };
         for method in [PolyMethod::Auto, PolyMethod::Structure, PolyMethod::Arrange] {
-            let config = MakeValidConfig { poly_method: method, ..Default::default() };
+            let config = MakeValidConfig {
+                poly_method: method,
+                ..Default::default()
+            };
             let tol = 1e-6 * want.abs().max(1.0);
             let owned = geo_repair::make_valid::make_valid_owned(poly.clone(), &config);
             assert!(is_valid(&owned), "{name} {method:?} owned: output invalid");
@@ -140,7 +145,10 @@ fn owned_and_batch_entries_preserve_the_even_odd_area() {
             );
             let batch = geo_repair::batch::fix_polygon_batch_owned(vec![poly.clone()], &config);
             let got = batch[0].unsigned_area();
-            assert!(is_valid(&batch[0]), "{name} {method:?} batch: output invalid");
+            assert!(
+                is_valid(&batch[0]),
+                "{name} {method:?} batch: output invalid"
+            );
             assert!(
                 (got - want).abs() <= tol,
                 "{name} {method:?} batch: area {got} against the even-odd {want}"

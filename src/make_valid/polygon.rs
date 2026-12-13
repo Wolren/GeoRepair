@@ -769,9 +769,7 @@ pub(super) fn make_valid_impl_owned(
                                 (g_norm, false)
                             }
                         } else {
-                            warn!(
-                                "Structure mode: fix output invalid, retrying with CDT arrange"
-                            );
+                            warn!("Structure mode: fix output invalid, retrying with CDT arrange");
                             arrange_chain(&orig, config)
                         }
                     }
