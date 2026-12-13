@@ -95,6 +95,60 @@ fn strategies_agree_on_random_crossing_walks() {
     }
 }
 
+/// The owned and batch entries apply the same even-odd area contract as the borrowed
+/// entry. Measured 2026-12-13: owned Structure returned 7.0008 on mut13 and
+/// 24923.6972 on geos-590 while borrowed Structure returned the even-odd area.
+#[test]
+fn owned_and_batch_entries_preserve_the_even_odd_area() {
+    let cases: [(&str, &str, f64); 2] = [
+        (
+            "fuzz/mut13",
+            "POLYGON ((0.0 -0.8749895095825195, 6.0 1.5, -6.0 1.5, \
+             -3.0 -1.0000038148016301, 9.779748101611e-311 -5.5, 0.0 -3.07568359375, \
+             7.7951385e-317 -832.0000000001164, 3.0 1e-323, 1.7800590868057611e-307 1.500000000349246, \
+             2.0 -3.000019073486328, 0.0 2.01611328125, 0.0 -0.8749895095825195))",
+            1269.282452969912,
+        ),
+        (
+            "geos-590",
+            "POLYGON ((-85.07506071796652 113.86542584944674, 64.36729658991037 156.01073329162756, \
+             137.30796566724 43.25774389276705, 87.88516621432945 -9.372434717166783, \
+             64.10432752471603 12.534535164377898, 57.62905661272339 11.854058704416062, \
+             56.45159362282983 23.058548935912473, 66.28625345902752 31.88392771492336, \
+             77.29837628511876 29.50481626243784, 75.61280870721095 21.702879922299704, \
+             88.61134125246906 -8.599133277701018, 55.132052204961596 -44.25111944215836, \
+             38.706619661774155 -28.826682741576086, 20.046266118443334 -41.45598546971478, \
+             -85.07506071796652 113.86542584944674), \
+             (30.042566164341164 24.175640312260136, 36.69488467846846 54.96703029918906, \
+             73.55504106249744 58.84060857425233, 44.592542570140935 103.61135618024262, \
+             -12.770587939057421 87.43396969686786, 30.042566164341164 24.175640312260136))",
+            21322.016175074536,
+        ),
+    ];
+    for (name, text, want) in cases {
+        let g = read_wkt(text).expect("case parses");
+        let Geometry::Polygon(poly) = &g else { panic!("{name}: not a polygon") };
+        for method in [PolyMethod::Auto, PolyMethod::Structure, PolyMethod::Arrange] {
+            let config = MakeValidConfig { poly_method: method, ..Default::default() };
+            let tol = 1e-6 * want.abs().max(1.0);
+            let owned = geo_repair::make_valid::make_valid_owned(poly.clone(), &config);
+            assert!(is_valid(&owned), "{name} {method:?} owned: output invalid");
+            let got = owned.unsigned_area();
+            assert!(
+                (got - want).abs() <= tol,
+                "{name} {method:?} owned: area {got} against the even-odd {want}"
+            );
+            let batch = geo_repair::batch::fix_polygon_batch_owned(vec![poly.clone()], &config);
+            let got = batch[0].unsigned_area();
+            assert!(is_valid(&batch[0]), "{name} {method:?} batch: output invalid");
+            assert!(
+                (got - want).abs() <= tol,
+                "{name} {method:?} batch: area {got} against the even-odd {want}"
+            );
+        }
+    }
+}
+
 /// Measured 2026-11-17 against the differential harness: each of these was a valid
 /// output with the wrong even-odd interior before the fix that this test now guards.
 #[test]

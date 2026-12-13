@@ -170,8 +170,11 @@ pub(crate) fn precondition_fix(
     use crate::structure::FixOutcome;
     let (pre, tp) = Precondition::try_new(poly)?;
     match crate::structure::fix_polygon_owned(tp, config, None) {
-        FixOutcome::Fast(g, _, _, _) | FixOutcome::Repaired(g) => {
-            Some(FixOutcome::Repaired(pre.inverse_geometry(g)))
+        FixOutcome::Fast(g, _, _, _) => {
+            Some(FixOutcome::Repaired(pre.inverse_geometry(g), poly.clone(), false))
+        }
+        FixOutcome::Repaired(g, _, needs_gate) => {
+            Some(FixOutcome::Repaired(pre.inverse_geometry(g), poly.clone(), needs_gate))
         }
         FixOutcome::Unconsumed(_) => None,
     }

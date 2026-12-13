@@ -283,7 +283,7 @@ mod gate_completeness {
                         );
                     }
                 }
-                crate::structure::FixOutcome::Repaired(g) => {
+                crate::structure::FixOutcome::Repaired(g, _, _) => {
                     assert!(
                         g.is_valid(),
                         "case {i}: Repaired shipped an invalid polygon"
@@ -355,7 +355,7 @@ mod gate_completeness {
             other => panic!(
                 "clean 40-gon did not take the fast path: {}",
                 match other {
-                    crate::structure::FixOutcome::Repaired(_) => "Repaired",
+                    crate::structure::FixOutcome::Repaired(..) => "Repaired",
                     crate::structure::FixOutcome::Unconsumed(_) => "Unconsumed",
                     crate::structure::FixOutcome::Fast(..) => "Fast",
                 }
@@ -379,7 +379,7 @@ mod gate_completeness {
                     "Fast shipped a repeated-vertex ring the validator rejects"
                 );
             }
-            crate::structure::FixOutcome::Repaired(g) => {
+            crate::structure::FixOutcome::Repaired(g, _, _) => {
                 assert!(g.is_valid(), "Repaired shipped an invalid polygon");
             }
             crate::structure::FixOutcome::Unconsumed(_) => {}

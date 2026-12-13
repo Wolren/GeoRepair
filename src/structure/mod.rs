@@ -35,7 +35,7 @@ use log::warn;
 /// cost on the 1.58M-poly full pass).
 pub fn fix_polygon(poly: &Polygon<f64>, config: &MakeValidConfig) -> Option<Geometry<f64>> {
     match fix_polygon_owned(poly.clone(), config, None) {
-        FixOutcome::Fast(g, _, _, _) | FixOutcome::Repaired(g) => Some(g),
+        FixOutcome::Fast(g, _, _, _) | FixOutcome::Repaired(g, _, _) => Some(g),
         FixOutcome::Unconsumed(_) => None,
     }
 }
@@ -46,8 +46,8 @@ pub fn fix_polygon(poly: &Polygon<f64>, config: &MakeValidConfig) -> Option<Geom
 pub(crate) enum FixOutcome {
     /// * scale (checked by the caller), NaN-free.
     Fast(Geometry<f64>, f64, f64, Vec<usize>),
-    /// Rebuilt geometry (repair / fallback paths).
-    Repaired(Geometry<f64>),
+    /// Rebuilt geometry, consumed input, and whether the caller area gate must run.
+    Repaired(Geometry<f64>, Polygon<f64>, bool),
     /// Structure repair produced nothing; the polygon is returned unconsumed for the
     /// caller's precision-reduction fallback.
     Unconsumed(Polygon<f64>),
@@ -258,7 +258,7 @@ pub(crate) fn fix_polygon_owned(
         };
         let g = crate::make_valid::enforce_ogc_winding(geom).0;
         if crate::make_valid::is_valid_with_geo(&g) {
-            return FixOutcome::Repaired(g);
+            return FixOutcome::Repaired(g, poly.clone(), false);
         }
     }
 
@@ -282,7 +282,11 @@ pub(crate) fn fix_polygon_owned(
             hole_vertex_strictly_outside(h, poly.exterior())
         });
         if crossing {
-            return FixOutcome::Repaired(crate::arrange::fallback_polygon_fix(&poly));
+            return FixOutcome::Repaired(
+                crate::arrange::fallback_polygon_fix(&poly),
+                poly.clone(),
+                true,
+            );
         }
     }
 
@@ -347,12 +351,15 @@ pub(crate) fn fix_polygon_owned(
                 warn!("Structure: shell ring repair failed, falling back to CDT arrange");
                 #[cfg(feature = "arrange")]
                 if !poly.exterior().0.is_empty() {
-                    return FixOutcome::Repaired(crate::arrange::fallback_polygon_fix(&poly));
+                    return FixOutcome::Repaired(
+                        crate::arrange::fallback_polygon_fix(&poly),
+                        poly.clone(),
+                        true,
+                    );
                 }
-                return FixOutcome::Repaired(
-                    handle_collapse_result(poly.exterior(), config)
-                        .unwrap_or_else(crate::make_valid::empty_geom),
-                );
+                let collapsed = handle_collapse_result(poly.exterior(), config)
+                    .unwrap_or_else(crate::make_valid::empty_geom);
+                return FixOutcome::Repaired(collapsed, poly.clone(), false);
             }
         };
         (valid_shells, holes)
@@ -367,29 +374,30 @@ pub(crate) fn fix_polygon_owned(
                 warn!("Structure: shell ring repair failed, falling back to CDT arrange");
                 #[cfg(feature = "arrange")]
                 if !poly.exterior().0.is_empty() {
-                    return FixOutcome::Repaired(crate::arrange::fallback_polygon_fix(&poly));
+                    return FixOutcome::Repaired(
+                        crate::arrange::fallback_polygon_fix(&poly),
+                        poly.clone(),
+                        true,
+                    );
                 }
-                return FixOutcome::Repaired(
-                    handle_collapse_result(poly.exterior(), config)
-                        .unwrap_or_else(crate::make_valid::empty_geom),
-                );
+                let collapsed = handle_collapse_result(poly.exterior(), config)
+                    .unwrap_or_else(crate::make_valid::empty_geom);
+                return FixOutcome::Repaired(collapsed, poly.clone(), false);
             }
         };
         if shell_polys.is_empty() {
-            return FixOutcome::Repaired(
-                handle_collapse_result(poly.exterior(), config)
-                    .unwrap_or_else(crate::make_valid::empty_geom),
-            );
+            let collapsed = handle_collapse_result(poly.exterior(), config)
+                .unwrap_or_else(crate::make_valid::empty_geom);
+            return FixOutcome::Repaired(collapsed, poly.clone(), false);
         }
         let valid_shells: Vec<Polygon<f64>> = shell_polys
             .into_iter()
             .filter(|p| p.exterior().0.len() >= 4)
             .collect();
         if valid_shells.is_empty() {
-            return FixOutcome::Repaired(
-                handle_collapse_result(poly.exterior(), config)
-                    .unwrap_or_else(crate::make_valid::empty_geom),
-            );
+            let collapsed = handle_collapse_result(poly.exterior(), config)
+                .unwrap_or_else(crate::make_valid::empty_geom);
+            return FixOutcome::Repaired(collapsed, poly.clone(), false);
         }
         PROFILE_SR_NS.fetch_add(_t_sr.ns(), Ordering::Relaxed);
 
@@ -563,7 +571,7 @@ pub(crate) fn fix_polygon_owned(
         crate::make_valid::drop_nested_components(merged)
     };
 
-    FixOutcome::Repaired(result)
+    FixOutcome::Repaired(result, poly, true)
 }
 
 /// Hole nesting resolution, ring helpers, collapse handling (extracted 2026-08-07 for

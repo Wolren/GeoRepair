@@ -83,21 +83,23 @@ component-rule, snap-grid, line-coverage and area-gate fixes (`57de5dd`, `abff4b
   every part and re-noded all components even when the feature was valid. An 80,000-part valid
   checkerboard went from 298 ms to 119 ms. `valid_multipolygon_comes_back_byte_for_byte`.
 
+- Item 6 (decided 2026-12-13): the public contract stays stricter than GEOS for lines. The
+  validator enforces simplicity (self-crossing lines and crossing MultiLineString parts are
+  invalid here, valid in GEOS), and repair nodes crossings so output is valid and simple.
+  `src/validation/mod.rs` documents the strictness policy. The XML suite keeps its GEOS-parity
+  masked-divergence accounting for the difference. No code change.
+- Item 15: explicit Structure mode now carries the same even-odd area contract as Auto on every
+  entry point. The owned and batch entries returned 7.0008 on `mut13` and 24,923.6972 on
+  `geos-590` because `make_valid_impl_owned` returned `FixOutcome::Repaired` raw, with no
+  validity check and no area gate. `FixOutcome::Repaired` now carries the consumed input, and
+  the owned Structure arm mirrors the borrowed arm (validate, then `prefer_matching_area`). The
+  owned Fast arm also gained the extreme-magnitude full-validation check. The owned area gate
+  runs only on the merge and CDT fallback paths (both measured failures came from the merge
+  path) and is capped at 4096 input vertices (it polygonizes the input at about 1.5 us per
+  vertex, measured 7.7 ms on a 5263-vertex ring). `tests/repair_area_oracle.rs`
+  `owned_and_batch_entries_preserve_the_even_odd_area` pins all three methods on both cases.
+
 ## Now
-
-### 6. Line validity: component rule or GEOS parity
-
-The XML suite decides line validity by GEOS parity, but the repair enforces the OGC component
-rule. The two disagree on linework that GEOS calls valid and whose parts meet. Decide which one
-the public contract follows, and make the suite and the repair agree. The distance-based rule in
-`57de5dd` removed the false positives; this item removes the ambiguity.
-
-### 15. Explicit Structure mode can still return the wrong area
-
-Auto is correct on `mut13` and `geos-590` after the area gate, but the explicitly selected
-Structure method still returns 7.0 instead of 1,269.28 and 24,923.70 instead of 21,322.02. The gate
-is applied to `FixOutcome::Repaired`; these results come through a branch it does not see. Decide
-whether Structure mode should carry the same even-odd area contract as Auto.
 
 ### 16. The one remaining both_diverge case
 
@@ -113,6 +115,11 @@ The 813-feature run has four copies of a 1,451-part valid MultiPolygon whose are
 sees a near-touch, and the repair changes the sliver. This is above the harness 1e-6 tolerance.
 Decide whether the tolerant near-touch rule should return the input unchanged when the exact
 predicates find no crossing.
+
+Update 2026-12-13: the feature cannot be re-measured on this machine because `data_0.gpkg` is
+absent (gitignored, local only). Synthetic near-touch probes pass exactly: separated parts and
+apex-to-edge gaps from 0 to 1e-3 are judged valid here and by geosop, with zero area change.
+The item stays open until the dataset is available again.
 
 ## Not planned
 

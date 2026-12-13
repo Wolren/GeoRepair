@@ -621,7 +621,7 @@ pub(super) fn make_valid_impl(
                         arrange_chain(poly, config)
                     }
                 }
-                crate::structure::FixOutcome::Repaired(g) => {
+                crate::structure::FixOutcome::Repaired(g, _, _) => {
                     // fast path can pass a wrong-wound (CW) input
                     let g_norm = enforce_ogc_winding(g).0;
                     if is_valid_with_geo(&g_norm) {
@@ -660,7 +660,7 @@ pub(super) fn make_valid_impl(
                         arrange_chain(poly, config)
                     }
                 }
-                crate::structure::FixOutcome::Repaired(r) => {
+                crate::structure::FixOutcome::Repaired(r, _, _) => {
                     let r_norm = enforce_ogc_winding(r).0;
                     if is_valid_with_geo(&r_norm) {
                         (prefer_matching_area(poly, config, r_norm), false)
@@ -733,10 +733,19 @@ pub(super) fn make_valid_impl_owned(
                 match structure_fix_owned(poly, config, ext_scale) {
                     // orientation O(1) (extreme-magnitude rings can sit in the
                     // exact-orient ~0 zone, fuzz invariant_mixed_fp_in_same_ring).
-                    crate::structure::FixOutcome::Fast(g, _, _, extrema) => {
+                    crate::structure::FixOutcome::Fast(g, min_abs, max_abs, extrema) => {
                         let (g, ok) = enforce_ogc_winding_with_extrema(g, Some(&extrema));
                         if ok {
-                            return (g, true);
+                            // Extreme mixes skip the gate verdict, matching the borrowed path.
+                            if fast_gate_needs_full_validation(min_abs, max_abs)
+                                && !is_valid_with_geo(&g)
+                            {
+                                if let Geometry::Polygon(p) = &g {
+                                    return arrange_chain(p, config);
+                                }
+                            } else {
+                                return (g, true);
+                            }
                         }
                         warn!(
                             "Structure mode: fast-path orientation ambiguous, retrying with CDT arrange"
@@ -746,7 +755,26 @@ pub(super) fn make_valid_impl_owned(
                         }
                         return (g, false);
                     }
-                    crate::structure::FixOutcome::Repaired(g) => (g, false),
+                    // Validity gate always; area gate only on paths that can lose area.
+                    crate::structure::FixOutcome::Repaired(g, orig, needs_area_gate) => {
+                        let g_norm = enforce_ogc_winding(g).0;
+                        if is_valid_with_geo(&g_norm) {
+                            // Area gate polygonizes the input at about 1.5 us per vertex.
+                            // The cap bounds that cost on the owned batch hot path.
+                            let verts = orig.exterior().0.len()
+                                + orig.interiors().iter().map(|h| h.0.len()).sum::<usize>();
+                            if needs_area_gate && verts <= 4096 {
+                                (prefer_matching_area(&orig, config, g_norm), false)
+                            } else {
+                                (g_norm, false)
+                            }
+                        } else {
+                            warn!(
+                                "Structure mode: fix output invalid, retrying with CDT arrange"
+                            );
+                            arrange_chain(&orig, config)
+                        }
+                    }
                     crate::structure::FixOutcome::Unconsumed(p) => {
                         warn!("Structure mode: fix failed, retrying with CDT arrange");
                         arrange_chain(&p, config)
