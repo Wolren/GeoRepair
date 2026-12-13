@@ -67,7 +67,7 @@ jobs:
           python-version: "3.13"
       - run: pip install "maturin>=1.7,<2" pytest
       - name: Build wheel
-        run: maturin build --release --features python
+        run: maturin build --release
       - name: Test wheel
         shell: bash
         run: |
