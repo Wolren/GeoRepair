@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-13
+
 ### Changed
 - A valid `MultiPolygon` now returns unchanged, minus empty components. The old path repaired
   every part and re-noded all components; an 80,000-part valid checkerboard drops from 298 ms
@@ -18,6 +20,19 @@
   (ring pairs 46.4 to 8.4 s, nesting 36.1 to 5.7 s). This is per-feature latency: six concurrent
   workers oversubscribe the pool and the 813-feature wall rises from 1688 s to 1983 s. The
   serial build is unchanged.
+
+### Fixed
+- Owned and batch Structure repair now applies the same validity and even-odd area gate as the
+  borrowed entry. The owned entry returned valid output with the wrong interior (`mut13` area
+  7.0008 against the even-odd 1269.282452969912, `geos-590` 24923.6972 against 21322.016175074536).
+  `FixOutcome::Repaired` carries the consumed input so the owned arm can validate and call
+  `prefer_matching_area`. The validity gate runs at every size. The area gate runs only on the
+  paths that can lose area (the merge path and the CDT fallback, where both measured failures
+  came from) and is capped at 4096 input vertices because it polygonizes the input at about
+  1.5 us per vertex (measured: 7.7 ms on a 5263-vertex ring). The single-pass symdiff path
+  carries its own even-odd faces, so it needs no area gate. The owned Fast arm gained the
+  extreme-magnitude validation check. Pinned by
+  `owned_and_batch_entries_preserve_the_even_odd_area` in `tests/repair_area_oracle.rs`.
 
 ### Benchmarks
 - The README synthetic table was re-measured on 2026-11-17: 135 rows, now including `mls
