@@ -8,15 +8,9 @@ OGC compliant geometry repair and validation for Rust.
 [![docs](https://docs.rs/geo-repair/badge.svg)](https://docs.rs/geo-repair)
 ![MSRV](https://img.shields.io/badge/rustc-1.88+-ab6000.svg)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/Wolren/GeoRepair?tab=License-1-ov-file)
-[![Status](https://img.shields.io/badge/status-experimental-orange.svg)]()
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Wolren-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/wolren)
 
 </div>
-
-> **This crate is experimental.** The API is actively evolving: expect
-> breaking changes between 0.x releases. Core algorithms, I/O backends,
-> and feature flags are all subject to change as we improve correctness
-> and performance.
 
 GeoRepair repairs invalid OGC geometries and answers whether a geometry is
 valid. It fixes the common damage: self-intersections, unclosed rings,
